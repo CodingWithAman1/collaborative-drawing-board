@@ -21,24 +21,6 @@ let boards = fs.existsSync(DATA_FILE)
   ? JSON.parse(fs.readFileSync(DATA_FILE, 'utf8'))
   : [];
 
-if (boards.length === 0) {
-  boards.push({
-    id: 'sample',
-    name: 'Sample Board',
-    owner: 'Alex',
-    pages: [{ id: 'p1', name: 'Page 1' }],
-    shapes: [
-      { id: 's1', pageId: 'p1', type: 'text', x: 100, y: 80, text: 'Welcome! Try drawing here.', color: '#000000', size: 3, version: 1, lastBy: 'Alex', deleted: false },
-      { id: 's2', pageId: 'p1', type: 'circle', x: 160, y: 200, w: 120, h: 120, color: '#3366cc', size: 3, version: 1, lastBy: 'Alex', deleted: false },
-      { id: 's3', pageId: 'p1', type: 'rect', x: 350, y: 150, w: 180, h: 110, color: '#228833', size: 3, version: 1, lastBy: 'Alex', deleted: false },
-    ],
-    history: [{ user: 'Alex', text: 'Created Sample Board', time: Date.now() }],
-    undoStacks: {},
-    thumb: '',
-  });
-  fs.writeFileSync(DATA_FILE, JSON.stringify(boards));
-}
-
 function findBoard(id) {
   return boards.find((b) => b.id === id);
 }

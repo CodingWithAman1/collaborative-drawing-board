@@ -47,6 +47,11 @@ async function showList() {
   const box = document.getElementById('boards-list');
   box.innerHTML = '';
 
+  if (boards.length === 0) {
+    box.innerHTML = '<p style="color:#475569;font-weight:bold">No boards yet. Click "+ New Board" to create one.</p>';
+    return;
+  }
+
   for (const b of boards) {
     const card = document.createElement('div');
     card.className = 'board-card';

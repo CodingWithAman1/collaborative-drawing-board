@@ -7,6 +7,15 @@ const PORT = Number(process.env.PORT || 3000);
 const DATA_FILE = './data/boards.json';
 const PUBLIC_DIR = path.resolve('public');
 
+let saveTimer = null;
+function save() {
+  if (saveTimer) return;
+  saveTimer = setTimeout(() => {
+    saveTimer = null;
+    fs.writeFile(DATA_FILE, JSON.stringify(boards), () => {});
+  }, 400);
+}
+
 fs.mkdirSync('./data', { recursive: true });
 let boards = fs.existsSync(DATA_FILE)
   ? JSON.parse(fs.readFileSync(DATA_FILE, 'utf8'))
@@ -27,16 +36,7 @@ if (boards.length === 0) {
     undoStacks: {},
     thumb: '',
   });
-  save();
-}
-
-let saveTimer = null;
-function save() {
-  if (saveTimer) return;
-  saveTimer = setTimeout(() => {
-    saveTimer = null;
-    fs.writeFile(DATA_FILE, JSON.stringify(boards), () => {});
-  }, 400);
+  fs.writeFileSync(DATA_FILE, JSON.stringify(boards));
 }
 
 function findBoard(id) {

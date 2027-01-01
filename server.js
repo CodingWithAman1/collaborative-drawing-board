@@ -30,8 +30,13 @@ if (boards.length === 0) {
   save();
 }
 
+let saveTimer = null;
 function save() {
-  fs.writeFileSync(DATA_FILE, JSON.stringify(boards));
+  if (saveTimer) return;
+  saveTimer = setTimeout(() => {
+    saveTimer = null;
+    fs.writeFile(DATA_FILE, JSON.stringify(boards), () => {});
+  }, 400);
 }
 
 function findBoard(id) {
@@ -97,9 +102,10 @@ function handleMessage(client, msg) {
     b.shapes.push(shape);
     stack.undo.push({ title: msg.title, action: 'add', shapeId: shape.id, version: 1, pageId: shape.pageId });
     stack.redo = [];
-    b.history.push({ user, text: msg.title, time: Date.now() });
+    const entry = { user, text: msg.title, time: Date.now() };
+    b.history.push(entry);
     save();
-    broadcast(b.id, { type: 'update', shapes: b.shapes, pages: b.pages, history: b.history });
+    broadcast(b.id, { type: 'shape', shape, entry });
     sendWs(client.socket, { type: 'stack', stack });
   }
 
@@ -114,9 +120,10 @@ function handleMessage(client, msg) {
     s.lastBy = user;
     stack.undo.push({ title: msg.title, action: 'move', shapeId: s.id, before, after: { x: s.x, y: s.y, points: s.points }, version: s.version, pageId: s.pageId });
     stack.redo = [];
-    b.history.push({ user, text: msg.title, time: Date.now() });
+    const entry = { user, text: msg.title, time: Date.now() };
+    b.history.push(entry);
     save();
-    broadcast(b.id, { type: 'update', shapes: b.shapes, pages: b.pages, history: b.history });
+    broadcast(b.id, { type: 'shape', shape: s, entry });
     sendWs(client.socket, { type: 'stack', stack });
   }
 
@@ -128,9 +135,10 @@ function handleMessage(client, msg) {
     s.lastBy = user;
     stack.undo.push({ title: msg.title, action: 'delete', shapeId: s.id, version: s.version, pageId: s.pageId });
     stack.redo = [];
-    b.history.push({ user, text: msg.title, time: Date.now() });
+    const entry = { user, text: msg.title, time: Date.now() };
+    b.history.push(entry);
     save();
-    broadcast(b.id, { type: 'update', shapes: b.shapes, pages: b.pages, history: b.history });
+    broadcast(b.id, { type: 'shape', shape: s, entry });
     sendWs(client.socket, { type: 'stack', stack });
   }
 
@@ -168,9 +176,10 @@ function handleMessage(client, msg) {
     item.versionAfterUndo = s.version;
     stack.redo.push(item);
 
-    b.history.push({ user, text: 'Undo: ' + item.title, time: Date.now() });
+    const entry = { user, text: 'Undo: ' + item.title, time: Date.now() };
+    b.history.push(entry);
     save();
-    broadcast(b.id, { type: 'update', shapes: b.shapes, pages: b.pages, history: b.history });
+    broadcast(b.id, { type: 'shape', shape: s, entry });
     sendWs(client.socket, { type: 'stack', stack });
     if (skipped.length) sendWs(client.socket, { type: 'note', text: 'Skipped (changed by other user): ' + skipped.join(', ') });
   }
@@ -195,9 +204,10 @@ function handleMessage(client, msg) {
     item.version = s.version;
     stack.undo.push(item);
 
-    b.history.push({ user, text: 'Redo: ' + item.title, time: Date.now() });
+    const entry = { user, text: 'Redo: ' + item.title, time: Date.now() };
+    b.history.push(entry);
     save();
-    broadcast(b.id, { type: 'update', shapes: b.shapes, pages: b.pages, history: b.history });
+    broadcast(b.id, { type: 'shape', shape: s, entry });
     sendWs(client.socket, { type: 'stack', stack });
   }
 

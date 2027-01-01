@@ -10,6 +10,8 @@ let history = [];
 let stack = { undo: [], redo: [] };
 let drawing = null;
 let moving = null;
+let rafId = 0;
+let thumbTimer = null;
 
 const canvas = document.getElementById('canvas');
 const ctx = canvas.getContext('2d');
@@ -82,16 +84,24 @@ function openBoard(id) {
       stack = msg.stack;
       pageId = pages[0].id;
       updateUI();
+    } else if (msg.type === 'shape') {
+      const i = shapes.findIndex((s) => s.id === msg.shape.id);
+      if (i >= 0) shapes[i] = msg.shape;
+      else shapes.push(msg.shape);
+      if (msg.entry) history.push(msg.entry);
+      updateHistory();
+      updateUndoButtons();
+      scheduleRedraw();
     } else if (msg.type === 'update') {
       shapes = msg.shapes;
       pages = msg.pages;
       history = msg.history;
       if (!pages.find((p) => p.id === pageId)) pageId = pages[0].id;
       updateUI();
-      saveThumb();
     } else if (msg.type === 'stack') {
       stack = msg.stack;
       updateUndoButtons();
+      scheduleThumb();
     } else if (msg.type === 'note') {
       alert(msg.text);
     }
@@ -108,15 +118,20 @@ function updateUI() {
     if (p.id === pageId) opt.selected = true;
     sel.appendChild(opt);
   }
+  updateHistory();
+  updateUndoButtons();
+  scheduleRedraw();
+}
+
+function updateHistory() {
   const ul = document.getElementById('history-list');
   ul.innerHTML = '';
-  for (const h of [...history].reverse()) {
+  const items = history.slice(-100).reverse();
+  for (const h of items) {
     const li = document.createElement('li');
     li.textContent = h.user + ': ' + h.text;
     ul.appendChild(li);
   }
-  updateUndoButtons();
-  redraw();
 }
 
 function updateUndoButtons() {
@@ -172,13 +187,31 @@ function exportJpeg() {
   link.click();
 }
 
-function saveThumb() {
-  const thumb = canvas.toDataURL('image/jpeg', 0.3);
-  fetch('/api/thumb/' + boardId, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ thumb }),
+function scheduleRedraw() {
+  if (rafId) return;
+  rafId = requestAnimationFrame(() => {
+    rafId = 0;
+    redraw();
   });
+}
+
+function scheduleThumb() {
+  clearTimeout(thumbTimer);
+  thumbTimer = setTimeout(() => {
+    const small = document.createElement('canvas');
+    small.width = 280;
+    small.height = 160;
+    const sctx = small.getContext('2d');
+    sctx.fillStyle = 'white';
+    sctx.fillRect(0, 0, small.width, small.height);
+    sctx.drawImage(canvas, 0, 0, small.width, small.height);
+    const thumb = small.toDataURL('image/jpeg', 0.6);
+    fetch('/api/thumb/' + boardId, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ thumb }),
+    });
+  }, 1500);
 }
 
 function getPos(e) {
@@ -286,11 +319,18 @@ canvas.addEventListener('mousemove', (e) => {
     if (moving.shape.type === 'pen') {
       moving.shape.points = moving.shape.points.map((p) => ({ x: p.x + dx, y: p.y + dy }));
     }
-    redraw();
+    scheduleRedraw();
   } else if (drawing) {
-    if (drawing.type === 'pen') drawing.points.push(pos);
-    else { drawing.w = pos.x - drawing.x; drawing.h = pos.y - drawing.y; }
-    redraw();
+    if (drawing.type === 'pen') {
+      const last = drawing.points[drawing.points.length - 1];
+      if (!last || Math.hypot(pos.x - last.x, pos.y - last.y) >= 3) {
+        drawing.points.push(pos);
+      }
+    } else {
+      drawing.w = pos.x - drawing.x;
+      drawing.h = pos.y - drawing.y;
+    }
+    scheduleRedraw();
   }
 });
 

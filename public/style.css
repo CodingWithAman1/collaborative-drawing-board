@@ -20,17 +20,6 @@ body {
   padding: 24px;
   text-align: center;
 }
-.logo-badge {
-  display: inline-block;
-  background: #f59e0b;
-  color: #fff;
-  font-weight: bold;
-  font-size: 12px;
-  padding: 4px 10px;
-  border: 2px solid #1e293b;
-  border-radius: 20px;
-  margin-bottom: 8px;
-}
 .box input {
   padding: 7px 10px;
   width: 190px;
@@ -85,40 +74,12 @@ input[type="color"] {
 .tools { background: #e0f2fe; }
 
 .pill {
-  background: #f1f5f9;
+  background: #fde047;
   border: 2px solid #1e293b;
   border-radius: 20px;
   padding: 3px 10px;
   font-size: 12px;
   font-weight: bold;
-}
-.pill.gold { background: #fde047; }
-.pill.fire { background: #fb923c; color: #fff; animation: bounce 0.3s ease; }
-
-.xp-widget {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  background: #f8fafc;
-  border: 2px solid #1e293b;
-  border-radius: 20px;
-  padding: 3px 10px;
-  font-size: 11px;
-  font-weight: bold;
-}
-.xp-track {
-  width: 72px;
-  height: 10px;
-  background: #e2e8f0;
-  border: 1.5px solid #1e293b;
-  border-radius: 10px;
-  overflow: hidden;
-}
-.xp-fill {
-  height: 100%;
-  width: 0%;
-  background: linear-gradient(90deg, #22c55e, #eab308);
-  transition: width 0.25s ease;
 }
 
 .boards {
@@ -181,26 +142,6 @@ input[type="color"] {
 }
 .history ul { padding-left: 16px; margin: 8px 0; font-size: 12px; }
 .history li { margin-bottom: 6px; }
-.badge-item {
-  list-style: none;
-  margin-left: -16px;
-  padding: 6px 8px;
-  border: 2px solid #1e293b;
-  border-radius: 6px;
-  background: #f1f5f9;
-  opacity: 0.55;
-}
-.badge-item.unlocked { background: #fef08a; opacity: 1; font-weight: bold; }
-
-#xp-popups { position: fixed; inset: 0; pointer-events: none; z-index: 90; }
-.xp-pop {
-  position: fixed;
-  font-weight: bold;
-  font-size: 14px;
-  color: #16a34a;
-  text-shadow: 1px 1px 0 #fff;
-  animation: floatUp 0.9s ease forwards;
-}
 
 .toast {
   position: fixed;
@@ -216,14 +157,4 @@ input[type="color"] {
   font-weight: bold;
   font-size: 13px;
   z-index: 100;
-}
-
-@keyframes floatUp {
-  0% { opacity: 1; transform: translateY(0); }
-  100% { opacity: 0; transform: translateY(-36px); }
-}
-@keyframes bounce {
-  0% { transform: scale(0.8); }
-  60% { transform: scale(1.1); }
-  100% { transform: scale(1); }
 }

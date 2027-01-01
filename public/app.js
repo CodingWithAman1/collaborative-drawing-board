@@ -12,20 +12,6 @@ let drawing = null;
 let moving = null;
 let rafId = 0;
 let thumbTimer = null;
-
-const BADGES = [
-  { id: 'first', label: 'First Stroke', desc: 'Draw your first item' },
-  { id: 'ten', label: 'Shape Master', desc: 'Draw 10 items' },
-  { id: 'text', label: 'Storyteller', desc: 'Add text to a board' },
-  { id: 'page', label: 'Multi-Pager', desc: 'Add a new page' },
-  { id: 'undo', label: 'Time Traveler', desc: 'Use Undo or Redo' },
-  { id: 'export', label: 'Photographer', desc: 'Export a JPEG' },
-];
-
-const TITLES = ['Doodler', 'Sketcher', 'Artist', 'Designer', 'Master', 'Legend'];
-let game = JSON.parse(localStorage.getItem('sketch_game') || '{"xp":0,"drawn":0,"badges":[]}');
-let combo = 0;
-let comboTimer = null;
 let toastTimer = null;
 
 const canvas = document.getElementById('canvas');
@@ -33,98 +19,12 @@ const ctx = canvas.getContext('2d');
 
 if (user) showList();
 
-function saveGame() {
-  localStorage.setItem('sketch_game', JSON.stringify(game));
-}
-
-function getLevel() {
-  const lvl = Math.floor(game.xp / 100) + 1;
-  const title = TITLES[Math.min(lvl - 1, TITLES.length - 1)];
-  return { lvl, title, progress: game.xp % 100 };
-}
-
-function updateGameUI() {
-  const { lvl, title, progress } = getLevel();
-  const lvlEl = document.getElementById('level-label');
-  if (lvlEl) {
-    lvlEl.textContent = `Lv. ${lvl} ${title}`;
-    document.getElementById('xp-fill').style.width = progress + '%';
-    document.getElementById('xp-text').textContent = `${progress}/100 XP`;
-    document.getElementById('badges-btn').textContent = `Badges (${game.badges.length}/${BADGES.length})`;
-  }
-  const listXp = document.getElementById('list-xp');
-  if (listXp) listXp.textContent = `Lv. ${lvl} · ${game.xp} XP`;
-  renderBadges();
-}
-
 function showToast(text) {
   const el = document.getElementById('toast');
   el.textContent = text;
   el.classList.remove('hidden');
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => el.classList.add('hidden'), 2600);
-}
-
-function popXp(text, x, y) {
-  const div = document.createElement('div');
-  div.className = 'xp-pop';
-  div.textContent = text;
-  div.style.left = (x || window.innerWidth / 2) + 'px';
-  div.style.top = (y || 70) + 'px';
-  document.getElementById('xp-popups').appendChild(div);
-  setTimeout(() => div.remove(), 900);
-}
-
-function unlock(id) {
-  if (game.badges.includes(id)) return;
-  game.badges.push(id);
-  const b = BADGES.find((x) => x.id === id);
-  saveGame();
-  if (b) showToast(`Badge Unlocked: ${b.label}! (+25 XP)`);
-  game.xp += 25;
-  saveGame();
-  updateGameUI();
-}
-
-function gainXp(amount, x, y, isDraw = false) {
-  const oldLvl = getLevel().lvl;
-  let bonus = 0;
-  if (isDraw) {
-    combo++;
-    clearTimeout(comboTimer);
-    comboTimer = setTimeout(() => {
-      combo = 0;
-      document.getElementById('combo-badge').classList.add('hidden');
-    }, 3500);
-    if (combo >= 2) {
-      bonus = 5;
-      const badge = document.getElementById('combo-badge');
-      badge.textContent = `${combo}x Combo!`;
-      badge.classList.remove('hidden');
-    }
-    game.drawn++;
-    unlock('first');
-    if (game.drawn >= 10) unlock('ten');
-  }
-  const total = amount + bonus;
-  game.xp += total;
-  saveGame();
-  popXp(`+${total} XP`, x, y);
-  if (getLevel().lvl > oldLvl) showToast(`LEVEL UP! You are now Lv. ${getLevel().lvl} ${getLevel().title}!`);
-  updateGameUI();
-}
-
-function renderBadges() {
-  const ul = document.getElementById('badges-list');
-  if (!ul) return;
-  ul.innerHTML = '';
-  for (const b of BADGES) {
-    const ok = game.badges.includes(b.id);
-    const li = document.createElement('li');
-    li.className = 'badge-item' + (ok ? ' unlocked' : '');
-    li.textContent = (ok ? '[OK] ' : '[  ] ') + b.label + ' — ' + b.desc;
-    ul.appendChild(li);
-  }
 }
 
 function enterApp() {
@@ -141,7 +41,6 @@ async function showList() {
   document.getElementById('editor-screen').classList.add('hidden');
   document.getElementById('list-screen').classList.remove('hidden');
   document.getElementById('me-label').textContent = user;
-  updateGameUI();
 
   const res = await fetch('/api/boards');
   const boards = await res.json();
@@ -169,7 +68,6 @@ async function createBoard() {
     body: JSON.stringify({ name, owner: user }),
   });
   const data = await res.json();
-  gainXp(10);
   openBoard(data.id);
 }
 
@@ -181,7 +79,6 @@ function openBoard(id) {
   boardId = id;
   document.getElementById('list-screen').classList.add('hidden');
   document.getElementById('editor-screen').classList.remove('hidden');
-  updateGameUI();
 
   const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
   ws = new WebSocket(proto + '//' + location.host + '/ws');
@@ -276,32 +173,14 @@ function changePage() {
   pageId = document.getElementById('page-select').value;
   scheduleRedraw();
 }
-function addPage() {
-  ws.send(JSON.stringify({ type: 'addPage' }));
-  gainXp(5);
-  unlock('page');
-}
+function addPage() { ws.send(JSON.stringify({ type: 'addPage' })); }
 function deletePage() {
   if (pages.length <= 1) return showToast('Need at least 1 page');
   ws.send(JSON.stringify({ type: 'deletePage', pageId }));
 }
-function undo() {
-  ws.send(JSON.stringify({ type: 'undo' }));
-  unlock('undo');
-}
-function redo() {
-  ws.send(JSON.stringify({ type: 'redo' }));
-  unlock('undo');
-}
-function toggleHistory() {
-  document.getElementById('badges-box').classList.add('hidden');
-  document.getElementById('history-box').classList.toggle('hidden');
-}
-function toggleBadges() {
-  document.getElementById('history-box').classList.add('hidden');
-  document.getElementById('badges-box').classList.toggle('hidden');
-  renderBadges();
-}
+function undo() { ws.send(JSON.stringify({ type: 'undo' })); }
+function redo() { ws.send(JSON.stringify({ type: 'redo' })); }
+function toggleHistory() { document.getElementById('history-box').classList.toggle('hidden'); }
 
 function setZoom(diff) {
   zoom = Math.max(0.4, Math.min(2, zoom + diff));
@@ -314,8 +193,6 @@ function exportJpeg() {
   link.download = 'drawing.jpg';
   link.href = canvas.toDataURL('image/jpeg', 0.9);
   link.click();
-  unlock('export');
-  gainXp(5);
 }
 
 function scheduleRedraw() {
@@ -415,17 +292,12 @@ canvas.addEventListener('mousedown', (e) => {
     if (!text) return;
     const shape = { id: 's' + Date.now(), pageId, type: 'text', x: pos.x, y: pos.y, text, color, size };
     ws.send(JSON.stringify({ type: 'add', shape, title: 'Add text "' + text + '"' }));
-    unlock('text');
-    gainXp(15, e.clientX, e.clientY, true);
     return;
   }
 
   if (tool === 'erase') {
     const hit = findShapeAt(pos);
-    if (hit) {
-      ws.send(JSON.stringify({ type: 'delete', shapeId: hit.id, title: 'Erase ' + hit.type }));
-      gainXp(5, e.clientX, e.clientY);
-    }
+    if (hit) ws.send(JSON.stringify({ type: 'delete', shapeId: hit.id, title: 'Erase ' + hit.type }));
     return;
   }
 
@@ -469,16 +341,14 @@ canvas.addEventListener('mousemove', (e) => {
   }
 });
 
-canvas.addEventListener('mouseup', (e) => {
+canvas.addEventListener('mouseup', () => {
   if (moving) {
     const s = moving.shape;
     moving = null;
     ws.send(JSON.stringify({ type: 'move', shapeId: s.id, x: s.x, y: s.y, points: s.points, title: 'Move ' + s.type }));
-    gainXp(5, e.clientX, e.clientY);
   } else if (drawing) {
     const s = drawing;
     drawing = null;
     ws.send(JSON.stringify({ type: 'add', shape: s, title: 'Draw ' + s.type }));
-    gainXp(10, e.clientX, e.clientY, true);
   }
 });

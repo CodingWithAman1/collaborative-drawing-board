@@ -7,19 +7,17 @@
 </head>
 <body>
   <div id="login-screen" class="box">
-    <div class="logo-badge">LVL 1</div>
-    <h2>Sketch Quest</h2>
-    <p>Enter your player name to draw:</p>
+    <h2>Drawing Board</h2>
+    <p>Enter your nickname to join:</p>
     <input id="name-input" type="text" placeholder="Your name">
-    <button class="primary" onclick="enterApp()">Play</button>
+    <button class="primary" onclick="enterApp()">Enter</button>
   </div>
 
   <div id="list-screen" class="hidden">
     <div class="bar">
-      <b>Sketch Quest Boards</b>
+      <b>Drawing Boards</b>
       <div class="row">
         <span id="me-label" class="pill"></span>
-        <span id="list-xp" class="pill gold"></span>
         <button class="primary" onclick="createBoard()">+ New Board</button>
       </div>
     </div>
@@ -31,15 +29,8 @@
       <div class="row">
         <button onclick="goBack()">&larr; Boards</button>
         <b id="board-name"></b>
-        <span id="combo-badge" class="pill fire hidden"></span>
       </div>
       <div class="row">
-        <div class="xp-widget">
-          <span id="level-label">Lv. 1</span>
-          <div class="xp-track"><div id="xp-fill" class="xp-fill"></div></div>
-          <span id="xp-text">0/100 XP</span>
-        </div>
-        <button id="badges-btn" onclick="toggleBadges()">Badges (0/6)</button>
         <button id="undo-btn" onclick="undo()">Undo</button>
         <button id="redo-btn" onclick="redo()">Redo</button>
         <button onclick="exportJpeg()">Export JPEG</button>
@@ -78,14 +69,9 @@
         <b>History</b>
         <ul id="history-list"></ul>
       </div>
-      <div id="badges-box" class="history hidden">
-        <b>Badges</b>
-        <ul id="badges-list"></ul>
-      </div>
     </div>
   </div>
 
-  <div id="xp-popups"></div>
   <div id="toast" class="toast hidden"></div>
   <script src="/app.js"></script>
 </body>

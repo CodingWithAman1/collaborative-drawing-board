@@ -8,8 +8,11 @@ let pages = [];
 let shapes = [];
 let history = [];
 let stack = { undo: [], redo: [] };
+let boardOwner = '';
 let drawing = null;
 let moving = null;
+let erasing = false;
+let hoverId = null;
 let rafId = 0;
 let thumbTimer = null;
 let toastTimer = null;
@@ -58,10 +61,41 @@ async function showList() {
     card.innerHTML =
       (b.thumb ? `<img src="${b.thumb}">` : `<div style="height:124px;border:2px solid #1e293b;border-radius:6px;text-align:center;line-height:124px;color:#64748b;margin-bottom:6px">Empty Canvas</div>`) +
       `<div><b>${b.name}</b></div>` +
-      `<div style="font-size:12px;color:#475569">By ${b.owner} · ${b.pages} page(s)</div>`;
+      `<div style="font-size:12px;color:#475569;margin-bottom:6px">By ${b.owner} · ${b.pages} page(s)</div>`;
+    if (b.owner === user) {
+      const delBtn = document.createElement('button');
+      delBtn.className = 'danger';
+      delBtn.textContent = 'Delete';
+      delBtn.style.width = '100%';
+      delBtn.onclick = async (e) => {
+        e.stopPropagation();
+        await deleteBoard(b.id, b.name);
+      };
+      card.appendChild(delBtn);
+    }
     card.onclick = () => openBoard(b.id);
     box.appendChild(card);
   }
+}
+
+async function deleteBoard(id, name) {
+  if (!confirm(`Delete board "${name}"?`)) return;
+  const res = await fetch('/api/boards/' + encodeURIComponent(id), {
+    method: 'DELETE',
+    headers: { 'x-user': encodeURIComponent(user) },
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    return showToast(err.error || 'Could not delete board');
+  }
+  showToast('Board deleted');
+  if (boardId === id) showList();
+  else showList();
+}
+
+function deleteCurrentBoard() {
+  const name = document.getElementById('board-name').textContent || 'this board';
+  deleteBoard(boardId, name);
 }
 
 async function createBoard() {
@@ -92,12 +126,17 @@ function openBoard(id) {
     const msg = JSON.parse(e.data);
     if (msg.type === 'load') {
       document.getElementById('board-name').textContent = msg.board.name;
+      boardOwner = msg.board.owner;
+      document.getElementById('delete-board-btn').classList.toggle('hidden', boardOwner !== user);
       pages = msg.board.pages;
       shapes = msg.board.shapes;
       history = msg.board.history;
       stack = msg.stack;
       pageId = pages[0].id;
       updateUI();
+    } else if (msg.type === 'deleted') {
+      showToast(msg.text || 'Board deleted');
+      showList();
     } else if (msg.type === 'shape') {
       const i = shapes.findIndex((s) => s.id === msg.shape.id);
       if (i >= 0) shapes[i] = msg.shape;
@@ -170,8 +209,11 @@ function updateUndoButtons() {
 
 function setTool(name, btn) {
   tool = name;
+  hoverId = null;
+  erasing = false;
   document.querySelectorAll('.tool').forEach((b) => b.classList.remove('active'));
   btn.classList.add('active');
+  scheduleRedraw();
 }
 
 function changePage() {
@@ -231,17 +273,25 @@ function getPos(e) {
   return { x: (e.clientX - r.left) / zoom, y: (e.clientY - r.top) / zoom };
 }
 
-function drawShape(s) {
-  ctx.strokeStyle = s.color;
-  ctx.fillStyle = s.color;
+function drawShape(s, isHover = false) {
+  ctx.save();
+  ctx.strokeStyle = isHover ? '#ef4444' : s.color;
+  ctx.fillStyle = isHover ? '#ef4444' : s.color;
+  ctx.globalAlpha = isHover ? 0.55 : 1;
   ctx.lineWidth = s.size;
   ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
 
   if (s.type === 'pen' && s.points.length > 0) {
     ctx.beginPath();
-    ctx.moveTo(s.points[0].x, s.points[0].y);
-    for (const p of s.points) ctx.lineTo(p.x, p.y);
-    ctx.stroke();
+    if (s.points.length === 1) {
+      ctx.arc(s.points[0].x, s.points[0].y, Math.max(1, s.size / 2), 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      ctx.moveTo(s.points[0].x, s.points[0].y);
+      for (const p of s.points) ctx.lineTo(p.x, p.y);
+      ctx.stroke();
+    }
   } else if (s.type === 'rect') {
     ctx.strokeRect(s.x, s.y, s.w, s.h);
   } else if (s.type === 'circle') {
@@ -257,25 +307,52 @@ function drawShape(s) {
     ctx.font = (s.size * 6 + 10) + 'px Arial';
     ctx.fillText(s.text, s.x, s.y);
   }
+  ctx.restore();
 }
 
 function redraw() {
   ctx.fillStyle = 'white';
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   for (const s of shapes) {
-    if (s.pageId === pageId && !s.deleted) drawShape(s);
+    if (s.pageId === pageId && !s.deleted) drawShape(s, tool === 'erase' && s.id === hoverId);
   }
   if (drawing) drawShape(drawing);
+}
+
+function distToSeg(p, a, b) {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const l2 = dx * dx + dy * dy;
+  if (l2 === 0) return Math.hypot(p.x - a.x, p.y - a.y);
+  const t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / l2));
+  return Math.hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy));
 }
 
 function findShapeAt(pos) {
   for (let i = shapes.length - 1; i >= 0; i--) {
     const s = shapes[i];
     if (s.pageId !== pageId || s.deleted) continue;
+    const tol = Math.max(12, (s.size || 3) / 2 + 8);
     if (s.type === 'pen') {
-      if (s.points.some((p) => Math.hypot(p.x - pos.x, p.y - pos.y) < 12)) return s;
+      const pts = s.points || [];
+      if (pts.length === 1 && Math.hypot(pos.x - pts[0].x, pos.y - pts[0].y) <= tol) return s;
+      for (let j = 1; j < pts.length; j++) {
+        if (distToSeg(pos, pts[j - 1], pts[j]) <= tol) return s;
+      }
+    } else if (s.type === 'line') {
+      if (distToSeg(pos, { x: s.x, y: s.y }, { x: s.x + s.w, y: s.y + s.h }) <= tol) return s;
+    } else if (s.type === 'circle') {
+      const rx = Math.max(1, Math.abs(s.w / 2));
+      const ry = Math.max(1, Math.abs(s.h / 2));
+      const cx = s.x + s.w / 2;
+      const cy = s.y + s.h / 2;
+      const d = Math.hypot((pos.x - cx) / rx, (pos.y - cy) / ry);
+      if (d <= 1.25) return s;
     } else if (s.type === 'text') {
-      if (pos.x >= s.x - 10 && pos.x <= s.x + s.text.length * 14 && pos.y >= s.y - 30 && pos.y <= s.y + 10) return s;
+      const fs = s.size * 6 + 10;
+      ctx.font = fs + 'px Arial';
+      const w = ctx.measureText(s.text || '').width;
+      if (pos.x >= s.x - 8 && pos.x <= s.x + w + 8 && pos.y >= s.y - fs && pos.y <= s.y + 10) return s;
     } else {
       const minX = Math.min(s.x, s.x + s.w) - 10;
       const maxX = Math.max(s.x, s.x + s.w) + 10;
@@ -285,6 +362,16 @@ function findShapeAt(pos) {
     }
   }
   return null;
+}
+
+function eraseAt(pos) {
+  const hit = findShapeAt(pos);
+  if (hit) {
+    hit.deleted = true;
+    ws.send(JSON.stringify({ type: 'delete', shapeId: hit.id, title: 'Erase ' + hit.type }));
+    hoverId = null;
+    scheduleRedraw();
+  }
 }
 
 canvas.addEventListener('mousedown', (e) => {
@@ -301,8 +388,8 @@ canvas.addEventListener('mousedown', (e) => {
   }
 
   if (tool === 'erase') {
-    const hit = findShapeAt(pos);
-    if (hit) ws.send(JSON.stringify({ type: 'delete', shapeId: hit.id, title: 'Erase ' + hit.type }));
+    erasing = true;
+    eraseAt(pos);
     return;
   }
 
@@ -321,7 +408,16 @@ canvas.addEventListener('mousedown', (e) => {
 
 canvas.addEventListener('mousemove', (e) => {
   const pos = getPos(e);
-  if (moving) {
+  if (erasing) {
+    eraseAt(pos);
+  } else if (tool === 'erase') {
+    const hit = findShapeAt(pos);
+    const nextHover = hit ? hit.id : null;
+    if (nextHover !== hoverId) {
+      hoverId = nextHover;
+      scheduleRedraw();
+    }
+  } else if (moving) {
     const newX = pos.x - moving.offsetX;
     const newY = pos.y - moving.offsetY;
     const dx = newX - moving.shape.x;
@@ -346,7 +442,8 @@ canvas.addEventListener('mousemove', (e) => {
   }
 });
 
-canvas.addEventListener('mouseup', () => {
+window.addEventListener('mouseup', () => {
+  erasing = false;
   if (moving) {
     const s = moving.shape;
     moving = null;

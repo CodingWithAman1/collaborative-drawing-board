@@ -253,6 +253,25 @@ const server = http.createServer(async (req, res) => {
     return res.end('ok');
   }
 
+  if (url.startsWith('/api/boards/') && req.method === 'DELETE') {
+    const id = decodeURIComponent(url.split('/').pop());
+    const user = decodeURIComponent(String(req.headers['x-user'] || ''));
+    const b = findBoard(id);
+    if (!b) {
+      res.writeHead(404, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify({ error: 'Board not found' }));
+    }
+    if (b.owner !== user) {
+      res.writeHead(403, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify({ error: 'Only the host can delete this board' }));
+    }
+    boards = boards.filter((x) => x.id !== id);
+    save();
+    broadcast(id, { type: 'deleted', text: 'This board was deleted by the host.' });
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    return res.end(JSON.stringify({ ok: true }));
+  }
+
   let filePath = path.join(PUBLIC_DIR, url === '/' ? 'index.html' : url);
   if (!fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
     filePath = path.join(PUBLIC_DIR, 'index.html');

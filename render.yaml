@@ -1,0 +1,10 @@
+services:
+  - type: web
+    name: collaborative-drawing-board
+    runtime: node
+    plan: free
+    buildCommand: echo "No dependencies to install"
+    startCommand: npm start
+    envVars:
+      - key: NODE_VERSION
+        value: 22

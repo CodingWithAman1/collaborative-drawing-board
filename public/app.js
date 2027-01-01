@@ -1,0 +1,307 @@
+let user = sessionStorage.getItem('nickname') || '';
+let boardId = null;
+let pageId = null;
+let tool = 'pen';
+let zoom = 1;
+let ws = null;
+let pages = [];
+let shapes = [];
+let history = [];
+let stack = { undo: [], redo: [] };
+let drawing = null;
+let moving = null;
+
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+
+if (user) showList();
+
+function enterApp() {
+  const name = document.getElementById('name-input').value.trim();
+  if (!name) return alert('Please enter a nickname');
+  user = name;
+  sessionStorage.setItem('nickname', name);
+  showList();
+}
+
+async function showList() {
+  if (ws) { ws.close(); ws = null; }
+  document.getElementById('login-screen').classList.add('hidden');
+  document.getElementById('editor-screen').classList.add('hidden');
+  document.getElementById('list-screen').classList.remove('hidden');
+  document.getElementById('me-label').textContent = 'User: ' + user + ' ';
+
+  const res = await fetch('/api/boards');
+  const boards = await res.json();
+  const box = document.getElementById('boards-list');
+  box.innerHTML = '';
+
+  for (const b of boards) {
+    const card = document.createElement('div');
+    card.className = 'board-card';
+    card.innerHTML =
+      (b.thumb ? `<img src="${b.thumb}">` : `<div style="height:120px;border:1px solid #ccc;text-align:center;line-height:120px;color:#888">No preview</div>`) +
+      `<div><b>${b.name}</b></div>` +
+      `<div style="font-size:12px;color:#555">By ${b.owner} · ${b.pages} page(s)</div>`;
+    card.onclick = () => openBoard(b.id);
+    box.appendChild(card);
+  }
+}
+
+async function createBoard() {
+  const name = prompt('Board name:', 'My Board');
+  if (!name) return;
+  const res = await fetch('/api/boards', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name, owner: user }),
+  });
+  const data = await res.json();
+  openBoard(data.id);
+}
+
+function goBack() {
+  showList();
+}
+
+function openBoard(id) {
+  boardId = id;
+  document.getElementById('list-screen').classList.add('hidden');
+  document.getElementById('editor-screen').classList.remove('hidden');
+
+  const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+  ws = new WebSocket(proto + '//' + location.host + '/ws');
+  ws.onopen = () => ws.send(JSON.stringify({ type: 'join', boardId, user }));
+  ws.onmessage = (e) => {
+    const msg = JSON.parse(e.data);
+    if (msg.type === 'load') {
+      document.getElementById('board-name').textContent = msg.board.name;
+      pages = msg.board.pages;
+      shapes = msg.board.shapes;
+      history = msg.board.history;
+      stack = msg.stack;
+      pageId = pages[0].id;
+      updateUI();
+    } else if (msg.type === 'update') {
+      shapes = msg.shapes;
+      pages = msg.pages;
+      history = msg.history;
+      if (!pages.find((p) => p.id === pageId)) pageId = pages[0].id;
+      updateUI();
+      saveThumb();
+    } else if (msg.type === 'stack') {
+      stack = msg.stack;
+      updateUndoButtons();
+    } else if (msg.type === 'note') {
+      alert(msg.text);
+    }
+  };
+}
+
+function updateUI() {
+  const sel = document.getElementById('page-select');
+  sel.innerHTML = '';
+  for (const p of pages) {
+    const opt = document.createElement('option');
+    opt.value = p.id;
+    opt.textContent = p.name;
+    if (p.id === pageId) opt.selected = true;
+    sel.appendChild(opt);
+  }
+  const ul = document.getElementById('history-list');
+  ul.innerHTML = '';
+  for (const h of [...history].reverse()) {
+    const li = document.createElement('li');
+    li.textContent = h.user + ': ' + h.text;
+    ul.appendChild(li);
+  }
+  updateUndoButtons();
+  redraw();
+}
+
+function updateUndoButtons() {
+  const undoBtn = document.getElementById('undo-btn');
+  const redoBtn = document.getElementById('redo-btn');
+
+  let nextUndo = null;
+  for (let i = stack.undo.length - 1; i >= 0; i--) {
+    const item = stack.undo[i];
+    const s = shapes.find((x) => x.id === item.shapeId);
+    if (s && (s.version === item.version || s.lastBy === user)) {
+      nextUndo = item;
+      break;
+    }
+  }
+  undoBtn.disabled = !nextUndo;
+  undoBtn.textContent = nextUndo ? 'Undo: ' + nextUndo.title : 'Undo';
+
+  const nextRedo = stack.redo[stack.redo.length - 1];
+  redoBtn.disabled = !nextRedo;
+  redoBtn.textContent = nextRedo ? 'Redo: ' + nextRedo.title : 'Redo';
+}
+
+function setTool(name, btn) {
+  tool = name;
+  document.querySelectorAll('.tool').forEach((b) => b.classList.remove('active'));
+  btn.classList.add('active');
+}
+
+function changePage() {
+  pageId = document.getElementById('page-select').value;
+  redraw();
+}
+function addPage() { ws.send(JSON.stringify({ type: 'addPage' })); }
+function deletePage() {
+  if (pages.length <= 1) return alert('Need at least 1 page');
+  ws.send(JSON.stringify({ type: 'deletePage', pageId }));
+}
+function undo() { ws.send(JSON.stringify({ type: 'undo' })); }
+function redo() { ws.send(JSON.stringify({ type: 'redo' })); }
+function toggleHistory() { document.getElementById('history-box').classList.toggle('hidden'); }
+
+function setZoom(diff) {
+  zoom = Math.max(0.4, Math.min(2, zoom + diff));
+  canvas.style.transform = `scale(${zoom})`;
+  document.getElementById('zoom-text').textContent = Math.round(zoom * 100) + '%';
+}
+
+function exportJpeg() {
+  const link = document.createElement('a');
+  link.download = 'drawing.jpg';
+  link.href = canvas.toDataURL('image/jpeg', 0.9);
+  link.click();
+}
+
+function saveThumb() {
+  const thumb = canvas.toDataURL('image/jpeg', 0.3);
+  fetch('/api/thumb/' + boardId, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ thumb }),
+  });
+}
+
+function getPos(e) {
+  const r = canvas.getBoundingClientRect();
+  return { x: (e.clientX - r.left) / zoom, y: (e.clientY - r.top) / zoom };
+}
+
+function drawShape(s) {
+  ctx.strokeStyle = s.color;
+  ctx.fillStyle = s.color;
+  ctx.lineWidth = s.size;
+  ctx.lineCap = 'round';
+
+  if (s.type === 'pen' && s.points.length > 0) {
+    ctx.beginPath();
+    ctx.moveTo(s.points[0].x, s.points[0].y);
+    for (const p of s.points) ctx.lineTo(p.x, p.y);
+    ctx.stroke();
+  } else if (s.type === 'rect') {
+    ctx.strokeRect(s.x, s.y, s.w, s.h);
+  } else if (s.type === 'circle') {
+    ctx.beginPath();
+    ctx.ellipse(s.x + s.w / 2, s.y + s.h / 2, Math.abs(s.w / 2), Math.abs(s.h / 2), 0, 0, Math.PI * 2);
+    ctx.stroke();
+  } else if (s.type === 'line') {
+    ctx.beginPath();
+    ctx.moveTo(s.x, s.y);
+    ctx.lineTo(s.x + s.w, s.y + s.h);
+    ctx.stroke();
+  } else if (s.type === 'text') {
+    ctx.font = (s.size * 6 + 10) + 'px Arial';
+    ctx.fillText(s.text, s.x, s.y);
+  }
+}
+
+function redraw() {
+  ctx.fillStyle = 'white';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  for (const s of shapes) {
+    if (s.pageId === pageId && !s.deleted) drawShape(s);
+  }
+  if (drawing) drawShape(drawing);
+}
+
+function findShapeAt(pos) {
+  for (let i = shapes.length - 1; i >= 0; i--) {
+    const s = shapes[i];
+    if (s.pageId !== pageId || s.deleted) continue;
+    if (s.type === 'pen') {
+      if (s.points.some((p) => Math.hypot(p.x - pos.x, p.y - pos.y) < 12)) return s;
+    } else if (s.type === 'text') {
+      if (pos.x >= s.x - 10 && pos.x <= s.x + s.text.length * 14 && pos.y >= s.y - 30 && pos.y <= s.y + 10) return s;
+    } else {
+      const minX = Math.min(s.x, s.x + s.w) - 10;
+      const maxX = Math.max(s.x, s.x + s.w) + 10;
+      const minY = Math.min(s.y, s.y + s.h) - 10;
+      const maxY = Math.max(s.y, s.y + s.h) + 10;
+      if (pos.x >= minX && pos.x <= maxX && pos.y >= minY && pos.y <= maxY) return s;
+    }
+  }
+  return null;
+}
+
+canvas.addEventListener('mousedown', (e) => {
+  const pos = getPos(e);
+  const color = document.getElementById('color').value;
+  const size = Number(document.getElementById('size').value) || 3;
+
+  if (tool === 'text') {
+    const text = prompt('Enter text:');
+    if (!text) return;
+    const shape = { id: 's' + Date.now(), pageId, type: 'text', x: pos.x, y: pos.y, text, color, size };
+    ws.send(JSON.stringify({ type: 'add', shape, title: 'Add text "' + text + '"' }));
+    return;
+  }
+
+  if (tool === 'erase') {
+    const hit = findShapeAt(pos);
+    if (hit) ws.send(JSON.stringify({ type: 'delete', shapeId: hit.id, title: 'Erase ' + hit.type }));
+    return;
+  }
+
+  if (tool === 'move') {
+    const hit = findShapeAt(pos);
+    if (hit) moving = { shape: hit, offsetX: pos.x - hit.x, offsetY: pos.y - hit.y };
+    return;
+  }
+
+  drawing = {
+    id: 's' + Date.now() + Math.random().toString(36).slice(2, 5),
+    pageId, type: tool, x: pos.x, y: pos.y, w: 0, h: 0,
+    color, size, points: tool === 'pen' ? [pos] : [],
+  };
+});
+
+canvas.addEventListener('mousemove', (e) => {
+  const pos = getPos(e);
+  if (moving) {
+    const newX = pos.x - moving.offsetX;
+    const newY = pos.y - moving.offsetY;
+    const dx = newX - moving.shape.x;
+    const dy = newY - moving.shape.y;
+    moving.shape.x = newX;
+    moving.shape.y = newY;
+    if (moving.shape.type === 'pen') {
+      moving.shape.points = moving.shape.points.map((p) => ({ x: p.x + dx, y: p.y + dy }));
+    }
+    redraw();
+  } else if (drawing) {
+    if (drawing.type === 'pen') drawing.points.push(pos);
+    else { drawing.w = pos.x - drawing.x; drawing.h = pos.y - drawing.y; }
+    redraw();
+  }
+});
+
+canvas.addEventListener('mouseup', () => {
+  if (moving) {
+    const s = moving.shape;
+    moving = null;
+    ws.send(JSON.stringify({ type: 'move', shapeId: s.id, x: s.x, y: s.y, points: s.points, title: 'Move ' + s.type }));
+  } else if (drawing) {
+    const s = drawing;
+    drawing = null;
+    ws.send(JSON.stringify({ type: 'add', shape: s, title: 'Draw ' + s.type }));
+  }
+});

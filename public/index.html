@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <title>Drawing Board</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <div id="login-screen" class="box">
+    <h2>Collaborative Drawing Board</h2>
+    <p>Enter your nickname:</p>
+    <input id="name-input" type="text" placeholder="Your name">
+    <button onclick="enterApp()">Enter</button>
+  </div>
+
+  <div id="list-screen" class="hidden">
+    <div class="bar">
+      <b>Drawing Boards</b>
+      <div>
+        <span id="me-label"></span>
+        <button onclick="createBoard()">+ New Board</button>
+      </div>
+    </div>
+    <div id="boards-list" class="boards"></div>
+  </div>
+
+  <div id="editor-screen" class="hidden">
+    <div class="bar">
+      <div>
+        <button onclick="goBack()">&larr; Boards</button>
+        <b id="board-name"></b>
+      </div>
+      <div>
+        <button id="undo-btn" onclick="undo()">Undo</button>
+        <button id="redo-btn" onclick="redo()">Redo</button>
+        <button onclick="exportJpeg()">Export JPEG</button>
+        <button onclick="toggleHistory()">History</button>
+      </div>
+    </div>
+
+    <div class="bar tools">
+      <div>
+        <button class="tool active" onclick="setTool('pen', this)">Pen</button>
+        <button class="tool" onclick="setTool('rect', this)">Rect</button>
+        <button class="tool" onclick="setTool('circle', this)">Circle</button>
+        <button class="tool" onclick="setTool('line', this)">Line</button>
+        <button class="tool" onclick="setTool('text', this)">Text</button>
+        <button class="tool" onclick="setTool('move', this)">Move</button>
+        <button class="tool" onclick="setTool('erase', this)">Eraser</button>
+        Color: <input id="color" type="color" value="#000000">
+        Size: <input id="size" type="number" value="3" min="1" max="20" style="width:45px">
+      </div>
+      <div>
+        Pages: <select id="page-select" onchange="changePage()"></select>
+        <button onclick="addPage()">+ Page</button>
+        <button onclick="deletePage()">Del Page</button>
+        Zoom:
+        <button onclick="setZoom(-0.1)">-</button>
+        <span id="zoom-text">100%</span>
+        <button onclick="setZoom(0.1)">+</button>
+      </div>
+    </div>
+
+    <div class="main">
+      <div class="canvas-area">
+        <canvas id="canvas" width="1400" height="800"></canvas>
+      </div>
+      <div id="history-box" class="history hidden">
+        <b>History</b>
+        <ul id="history-list"></ul>
+      </div>
+    </div>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>
